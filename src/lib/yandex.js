@@ -1,7 +1,7 @@
 'use strict';
 
 // ═══════════════════════════════════════════════════════════════════════════
-// books.yandex.ru download logic
+// books.yandex download logic (supports books.yandex.kz and books.yandex.ru)
 // Uses /node-api/p/api/v5/ — no encryption, returns full ZIP from /content/v4
 // ═══════════════════════════════════════════════════════════════════════════
 
@@ -12,7 +12,15 @@ import { fetchWithCookie, blobToDataUrl, safeName } from './http.js';
 import { unzipAll }                              from './zipread.js';
 import { mergeEpisodes }                         from './merge.js';
 
-const YANDEX_API = 'https://books.yandex.ru/node-api/p/api/v5';
+const DEFAULT_YANDEX_API = 'https://books.yandex.ru/node-api/p/api/v5';
+
+export function resolveYandexApi(source) {
+  if (source && (source.includes('yandex.kz') || source.endsWith('.kz'))) {
+    return 'https://books.yandex.kz/node-api/p/api/v5';
+  }
+  return DEFAULT_YANDEX_API;
+}
+
 const ENC        = new TextEncoder();
 const DEC        = new TextDecoder('utf-8');
 
@@ -25,9 +33,9 @@ function extOf(name) {
 
 // ── Shared helpers ───────────────────────────────────────────────────────────
 
-async function fetchBookMeta(bookid, apiType = 'books') {
-  const resp = await fetchWithCookie(`${YANDEX_API}/${apiType}/${bookid}?lang=ru`);
-  if (!resp.ok) throw new Error(`books.yandex.ru returned ${resp.status} — are you logged in?`);
+async function fetchBookMeta(bookid, apiType = 'books', api = DEFAULT_YANDEX_API) {
+  const resp = await fetchWithCookie(`${api}/${apiType}/${bookid}?lang=ru`);
+  if (!resp.ok) throw new Error(`books.yandex returned ${resp.status} — are you logged in?`);
   const info     = await resp.json();
   const bookData = info?.book || info?.comicbook || info?.[apiType.replace(/s$/, '')] || {};
   const title    = bookData.title || bookid;
@@ -38,9 +46,9 @@ async function fetchBookMeta(bookid, apiType = 'books') {
   return { title, authors };
 }
 
-async function downloadAndUnzip(bookid, label, onProgress, apiType = 'books') {
+async function downloadAndUnzip(bookid, label, onProgress, apiType = 'books', api = DEFAULT_YANDEX_API) {
   onProgress(`Downloading ${label}…`, 10);
-  const url = `${YANDEX_API}/${apiType}/${bookid}/content/v4?lang=ru`;
+  const url = `${api}/${apiType}/${bookid}/content/v4?lang=ru`;
   let resp;
   // Content generation occasionally fails transiently on Yandex's side. Retry
   // server errors, but do not repeat authentication, permission, or not-found
@@ -82,11 +90,12 @@ async function saveBlob(data, filename, mimeType) {
 
 // ── Book download ────────────────────────────────────────────────────────────
 
-export async function downloadBookYandex(bookid, stripCss, onProgress) {
+export async function downloadBookYandex(bookid, stripCss, onProgress, source = null) {
+  const api = resolveYandexApi(source);
   onProgress('Fetching book info…', 5);
-  const { title, authors } = await fetchBookMeta(bookid);
+  const { title, authors } = await fetchBookMeta(bookid, 'books', api);
 
-  const entries = await downloadAndUnzip(bookid, 'EPUB', onProgress);
+  const entries = await downloadAndUnzip(bookid, 'EPUB', onProgress, 'books', api);
 
   onProgress('Fixing XHTML…', 70);
   const contentFiles = {};
@@ -110,11 +119,12 @@ export async function downloadBookYandex(bookid, stripCss, onProgress) {
   return filename;
 }
 
-export async function downloadBookFb2Yandex(bookid, onProgress) {
+export async function downloadBookFb2Yandex(bookid, onProgress, source = null) {
+  const api = resolveYandexApi(source);
   onProgress('Fetching book info…', 5);
-  const { title, authors } = await fetchBookMeta(bookid);
+  const { title, authors } = await fetchBookMeta(bookid, 'books', api);
 
-  const entries = await downloadAndUnzip(bookid, 'EPUB', onProgress);
+  const entries = await downloadAndUnzip(bookid, 'EPUB', onProgress, 'books', api);
 
   onProgress('Fixing XHTML…', 70);
   const contentFiles = {};
@@ -142,11 +152,12 @@ export async function downloadBookFb2Yandex(bookid, onProgress) {
   return filename;
 }
 
-export async function downloadSerialYandex(bookid, stripCss, format, onProgress) {
+export async function downloadSerialYandex(bookid, stripCss, format, onProgress, source = null) {
+  const api = resolveYandexApi(source);
   onProgress('Fetching serial info and episode list…', 5);
   const [{ title, authors }, episodesResp] = await Promise.all([
-    fetchBookMeta(bookid),
-    fetchWithCookie(`${YANDEX_API}/books/${bookid}/episodes?lang=ru`),
+    fetchBookMeta(bookid, 'books', api),
+    fetchWithCookie(`${api}/books/${bookid}/episodes?lang=ru`),
   ]);
   const episodes = (await episodesResp.json())?.episodes || [];
   if (!episodes.length) throw new Error('No episodes found for this serial');
@@ -162,6 +173,8 @@ export async function downloadSerialYandex(bookid, stripCss, format, onProgress)
       episode.uuid,
       `episode ${i + 1}/${episodes.length}`,
       (text, pct) => onProgress(text, startPct + Math.round((pct - 10) / 40 * (endPct - startPct))),
+      'books',
+      api,
     );
     const opfKey = Object.keys(entries).find((name) => name.toLowerCase().endsWith('.opf'));
     const ncxKey = Object.keys(entries).find((name) => name.toLowerCase().endsWith('.ncx'));
@@ -217,10 +230,11 @@ export async function downloadSerialYandex(bookid, stripCss, format, onProgress)
 
 // ── Audiobook download ───────────────────────────────────────────────────────
 
-export async function fetchAudiobookMetaYandex(bookid) {
+export async function fetchAudiobookMetaYandex(bookid, source = null) {
+  const api = resolveYandexApi(source);
   const [infoResp, playlistResp] = await Promise.all([
-    fetchWithCookie(`${YANDEX_API}/audiobooks/${bookid}?lang=ru`),
-    fetchWithCookie(`${YANDEX_API}/audiobooks/${bookid}/playlists.json?lang=ru`),
+    fetchWithCookie(`${api}/audiobooks/${bookid}?lang=ru`),
+    fetchWithCookie(`${api}/audiobooks/${bookid}/playlists.json?lang=ru`),
   ]);
   if (!infoResp.ok) throw new Error(`Audiobook info failed: ${infoResp.status} — are you logged in?`);
   if (!playlistResp.ok) throw new Error(`Playlist fetch failed: ${playlistResp.status}`);
@@ -239,9 +253,9 @@ export async function fetchAudiobookMetaYandex(bookid) {
   return { bookTitle, tracks: playlist?.tracks || [], titlePart, authorSfx };
 }
 
-export async function downloadAudiobookYandex(bookid, maxBitRate, asZip, onProgress, onZipReady = null) {
+export async function downloadAudiobookYandex(bookid, maxBitRate, asZip, onProgress, onZipReady = null, source = null) {
   onProgress('Fetching audiobook info…', 5);
-  const { bookTitle, tracks, titlePart, authorSfx } = await fetchAudiobookMetaYandex(bookid);
+  const { bookTitle, tracks, titlePart, authorSfx } = await fetchAudiobookMetaYandex(bookid, source);
   if (!tracks.length) throw new Error('No tracks found for this audiobook');
   onProgress(`Found ${tracks.length} track(s) — "${bookTitle}"`, 10);
 
@@ -294,11 +308,12 @@ export async function downloadAudiobookYandex(bookid, maxBitRate, asZip, onProgr
 
 // ── Comicbook download ───────────────────────────────────────────────────────
 
-export async function downloadComicYandex(bookid, onProgress) {
+export async function downloadComicYandex(bookid, onProgress, source = null) {
+  const api = resolveYandexApi(source);
   onProgress('Fetching comic info…', 5);
-  const { title, authors } = await fetchBookMeta(bookid, 'comicbooks');
+  const { title, authors } = await fetchBookMeta(bookid, 'comicbooks', api);
 
-  const entries = await downloadAndUnzip(bookid, 'comic', onProgress, 'comicbooks');
+  const entries = await downloadAndUnzip(bookid, 'comic', onProgress, 'comicbooks', api);
 
   // Detect format: if ZIP has HTML files → EPUB; if only images → CBZ
   const names     = Object.keys(entries);

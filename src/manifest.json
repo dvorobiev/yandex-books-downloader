@@ -15,6 +15,8 @@
     "https://*.bookmate.ru/*",
     "https://books.yandex.ru/*",
     "https://*.yandex.ru/*",
+    "https://books.yandex.kz/*",
+    "https://*.yandex.kz/*",
     "https://*.yandex.net/*",
     "https://*.yandexcloud.net/*",
     "https://audio.bookmate.ru/*"
@@ -25,7 +27,9 @@
         "https://*.bookmate.com/*",
         "https://*.bookmate.ru/*",
         "https://books.yandex.ru/*",
-        "https://*.yandex.ru/books/*"
+        "https://*.yandex.ru/books/*",
+        "https://books.yandex.kz/*",
+        "https://*.yandex.kz/books/*"
       ],
       "js": ["content.js"]
     }

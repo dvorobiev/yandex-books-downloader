@@ -10,7 +10,7 @@ import { downloadBookFb2Yandex, downloadBookYandex, downloadSerialYandex, downlo
 import { BookType } from './lib/booktype.js';
 import { streamZip } from './lib/epub.js';
 
-const YANDEX_HOSTS = ['books.yandex.ru', 'yandex.ru', 'books.yandex.net', 'bookmate.ru'];
+const YANDEX_HOSTS = ['books.yandex.ru', 'books.yandex.kz', 'yandex.ru', 'yandex.kz', 'books.yandex.net', 'bookmate.ru'];
 function isYandexSource(source) {
   if (!source) return false;
   return YANDEX_HOSTS.some(h => source.includes(h)) || source.includes('yandex');
@@ -33,7 +33,7 @@ chrome.runtime.onConnect.addListener((port) => {
     if (msg.action === 'audiobook-meta') {
       try {
         if (isYandexSource(msg.source)) {
-          const { bookTitle, tracks, titlePart, authorSfx } = await fetchAudiobookMetaYandex(msg.bookid);
+          const { bookTitle, tracks, titlePart, authorSfx } = await fetchAudiobookMetaYandex(msg.bookid, msg.source);
           send('audiobook-meta', { trackCount: tracks.length, title: bookTitle, titlePart, authorSfx });
         } else {
           const { bookTitle, tracks, titlePart, authorSfx } = await fetchAudiobookMeta(msg.bookid);
@@ -56,13 +56,13 @@ chrome.runtime.onConnect.addListener((port) => {
         let filename;
         if (bookType === BookType.BOOK) {
           filename = format === 'fb2'
-            ? await downloadBookFb2Yandex(bookid, onProgress)
-            : await downloadBookYandex(bookid, stripCss, onProgress);
+            ? await downloadBookFb2Yandex(bookid, onProgress, source)
+            : await downloadBookYandex(bookid, stripCss, onProgress, source);
         } else if (bookType === BookType.SERIAL) {
-          filename = await downloadSerialYandex(bookid, stripCss, format, onProgress);
+          filename = await downloadSerialYandex(bookid, stripCss, format, onProgress, source);
         } else if (bookType === BookType.AUDIO) {
           const onZipReady = asZip ? sendBackZipInChunks(port) : null;
-          filename = await downloadAudiobookYandex(bookid, maxBitRate, asZip, onProgress, onZipReady);
+          filename = await downloadAudiobookYandex(bookid, maxBitRate, asZip, onProgress, onZipReady, source);
         } else {
           throw new Error(`Download not supported for type "${bookType}" on Yandex Books`);
         }

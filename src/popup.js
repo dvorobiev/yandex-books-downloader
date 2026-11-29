@@ -55,7 +55,7 @@ function parseBookUrl(urlStr) {
   } catch (e) {
     if (/^[A-Za-z0-9_-]{4,64}$/.test(trimmed)) {
       return {
-        source: 'books.yandex.ru',
+        source: currentSource || 'books.yandex.ru',
         bookid: trimmed,
         bookType: BookType.BOOK,
       };

@@ -1,6 +1,6 @@
 # <img src="src/logo.png" height="32" valign="middle" alt=""> Яндекс Книги — Загрузчик
 
-Расширение Chrome для скачивания книг и аудиокниг с [books.yandex.ru](https://books.yandex.ru) прямо в браузере — без сторонних инструментов и скриптов.
+Расширение Chrome для скачивания книг и аудиокниг с [books.yandex.ru](https://books.yandex.ru) и [books.yandex.kz](https://books.yandex.kz) прямо в браузере — без сторонних инструментов и скриптов.
 
 ## Возможности
 
@@ -31,7 +31,7 @@
 
 ## Использование
 
-1. Войдите в аккаунт на [books.yandex.ru](https://books.yandex.ru)
+1. Войдите в аккаунт на [books.yandex.ru](https://books.yandex.ru) или [books.yandex.kz](https://books.yandex.kz)
 2. Откройте страницу книги (`/books/...`) или аудиокниги (`/audiobooks/...`)
 3. Нажмите иконку расширения в тулбаре или кнопку скачивания на странице
 4. Для аудиокниг с несколькими главами выберите формат: **Individual Files** или **ZIP**
@@ -57,7 +57,7 @@
 | `activeTab` | Определение ID книги по URL страницы |
 | `storage` | Сохранение настроек пользователя |
 | `tabs` | Чтение URL активной вкладки |
-| `https://books.yandex.ru/*` | API Яндекс Книг |
+| `https://books.yandex.ru/*`, `https://books.yandex.kz/*` | API Яндекс Книг |
 | `https://audio.bookmate.ru/*` | CDN аудиотреков |
 
 ## Ограничения

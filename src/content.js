@@ -289,7 +289,7 @@ function injectButton(bookid, bookType) {
 
     toast.show();
 
-    const { stripCss, maxBitRate } = await chrome.storage.sync.get({ stripCss: false, maxBitRate: true });
+    const { stripCss, maxBitRate, format } = await chrome.storage.sync.get({ stripCss: false, maxBitRate: true, format: 'epub' });
 
     const port = chrome.runtime.connect({ name: 'bookmate-download' });
 
@@ -300,7 +300,7 @@ function injectButton(bookid, bookType) {
     }
 
     function startDownload(asZip = false) {
-      port.postMessage({ action: 'download', bookid, bookType, asZip, stripCss, maxBitRate, source: window.location.hostname });
+      port.postMessage({ action: 'download', bookid, bookType, asZip, stripCss, maxBitRate, format, source: window.location.hostname });
     }
 
     port.onMessage.addListener(async (msg) => {
@@ -446,7 +446,9 @@ function parseBookUrl(urlStr) {
     const bookid = match[2];
 
     let bookType = BookType.BOOK;
-    if (category.startsWith('audio') || category === 'listen') {
+    if (category === 'reader' && urlObj.searchParams.get('resource') === 'serial') {
+      bookType = BookType.SERIAL;
+    } else if (category.startsWith('audio') || category === 'listen') {
       bookType = BookType.AUDIO;
     } else if (category.startsWith('serial')) {
       bookType = BookType.SERIAL;

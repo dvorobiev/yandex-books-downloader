@@ -37,7 +37,7 @@ function updateDownloadButtonLabel() {
     downloadBtn.textContent = 'Download Audio';
     return;
   }
-  if (currentBookType === BookType.BOOK) {
+  if (currentBookType === BookType.BOOK || currentBookType === BookType.SERIAL) {
     downloadBtn.textContent = currentFormat === 'fb2' ? 'Download FB2' : 'Download EPUB';
     return;
   }
@@ -84,7 +84,9 @@ function parseBookUrl(urlStr) {
   const bookid = match[2];
 
   let bookType = BookType.BOOK;
-  if (category.startsWith('audio') || category === 'listen') {
+  if (category === 'reader' && urlObj.searchParams.get('resource') === 'serial') {
+    bookType = BookType.SERIAL;
+  } else if (category.startsWith('audio') || category === 'listen') {
     bookType = BookType.AUDIO;
   } else if (category.startsWith('serial')) {
     bookType = BookType.SERIAL;
@@ -136,7 +138,7 @@ function applyBookDetails(parsed) {
   } else if (currentBookType === BookType.SERIAL) {
     stripCssRow.classList.remove('hidden');
     maxBitrateRow.classList.add('hidden');
-    formatRow.classList.add('hidden');
+    formatRow.classList.remove('hidden');
     updateDownloadButtonLabel();
   } else {
     stripCssRow.classList.remove('hidden');

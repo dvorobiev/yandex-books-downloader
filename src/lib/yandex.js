@@ -10,6 +10,7 @@ import { buildFb2 }                              from './fb2.js';
 import { fixHtmlFiles, stripCssFiles }           from './bookmate.js';
 import { fetchWithCookie, blobToDataUrl, safeName } from './http.js';
 import { unzipAll }                              from './zipread.js';
+import { mergeEpisodes }                         from './merge.js';
 
 const YANDEX_API = 'https://books.yandex.ru/node-api/p/api/v5';
 const ENC        = new TextEncoder();
@@ -39,8 +40,20 @@ async function fetchBookMeta(bookid, apiType = 'books') {
 
 async function downloadAndUnzip(bookid, label, onProgress, apiType = 'books') {
   onProgress(`Downloading ${label}…`, 10);
-  const resp = await fetchWithCookie(`${YANDEX_API}/${apiType}/${bookid}/content/v4?lang=ru`);
-  if (!resp.ok) throw new Error(`Content download failed: ${resp.status}`);
+  const url = `${YANDEX_API}/${apiType}/${bookid}/content/v4?lang=ru`;
+  let resp;
+  // Content generation occasionally fails transiently on Yandex's side. Retry
+  // server errors, but do not repeat authentication, permission, or not-found
+  // failures.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    resp = await fetch(url, { credentials: 'include' });
+    if (resp.status < 500 || attempt === 2) break;
+    await new Promise((resolve) => setTimeout(resolve, 600 * (attempt + 1)));
+  }
+  if (!resp.ok) {
+    const detail = (await resp.text()).trim().slice(0, 400);
+    throw new Error(`Content download failed: HTTP ${resp.status}${detail ? ` — ${detail}` : ''}`);
+  }
 
   const total   = parseInt(resp.headers.get('content-length') || '0', 10);
   const reader  = resp.body.getReader();
@@ -126,6 +139,79 @@ export async function downloadBookFb2Yandex(bookid, onProgress) {
   onProgress('Saving…', 97);
   const filename = `${safeName(authors ? `${title} - ${authors}` : title)}.fb2`;
   await saveBlob(fb2Bytes, filename, 'application/x-fictionbook+xml');
+  return filename;
+}
+
+export async function downloadSerialYandex(bookid, stripCss, format, onProgress) {
+  onProgress('Fetching serial info and episode list…', 5);
+  const [{ title, authors }, episodesResp] = await Promise.all([
+    fetchBookMeta(bookid),
+    fetchWithCookie(`${YANDEX_API}/books/${bookid}/episodes?lang=ru`),
+  ]);
+  const episodes = (await episodesResp.json())?.episodes || [];
+  if (!episodes.length) throw new Error('No episodes found for this serial');
+
+  const episodeData = [];
+  for (let i = 0; i < episodes.length; i++) {
+    const episode = episodes[i];
+    const episodeTitle = episode.title || `Episode ${i + 1}`;
+    const startPct = 10 + Math.round(i / episodes.length * 72);
+    const endPct = 10 + Math.round((i + 1) / episodes.length * 72);
+    onProgress(`[${i + 1}/${episodes.length}] Downloading ${episodeTitle}…`, startPct);
+    const entries = await downloadAndUnzip(
+      episode.uuid,
+      `episode ${i + 1}/${episodes.length}`,
+      (text, pct) => onProgress(text, startPct + Math.round((pct - 10) / 40 * (endPct - startPct))),
+    );
+    const opfKey = Object.keys(entries).find((name) => name.toLowerCase().endsWith('.opf'));
+    const ncxKey = Object.keys(entries).find((name) => name.toLowerCase().endsWith('.ncx'));
+    const containerKey = Object.keys(entries).find((name) => /(^|\/)container\.xml$/i.test(name));
+    if (!opfKey || !containerKey) throw new Error(`Incomplete EPUB data for episode: ${episodeTitle}`);
+    const opfDir = opfKey.slice(0, opfKey.lastIndexOf('/') + 1);
+    const contentFiles = {};
+    for (const [name, data] of Object.entries(entries)) {
+      if (name.startsWith(opfDir) && name !== opfKey && name !== ncxKey) {
+        contentFiles[name.slice(opfDir.length)] = data;
+      }
+    }
+    if (stripCss) stripCssFiles(contentFiles);
+    episodeData.push({
+      title: episodeTitle,
+      meta: {
+        container: entries[containerKey],
+        opf: entries[opfKey],
+        ncx: ncxKey ? entries[ncxKey] : ENC.encode('<ncx><navMap></navMap></ncx>'),
+      },
+      contentFiles,
+    });
+  }
+
+  onProgress('Merging episodes…', 85);
+  const mergedFiles = mergeEpisodes(episodeData, title);
+  onProgress('Saving…', 97);
+  const name = safeName(authors ? `${title} - ${authors}` : title);
+  let bytes;
+  let filename;
+  let mimeType;
+  if (format === 'fb2') {
+    const merged = Object.fromEntries(mergedFiles.map(({ name, data }) => [name, data]));
+    const opfKey = Object.keys(merged).find((path) => path.toLowerCase().endsWith('.opf'));
+    if (!opfKey) throw new Error('OPF file not found in merged serial');
+    bytes = buildFb2({
+      title,
+      authors,
+      opfDir: opfKey.replace(/[^/]+$/, ''),
+      opfText: DEC.decode(merged[opfKey]),
+      contentFiles: merged,
+    });
+    filename = `${name}.fb2`;
+    mimeType = 'application/x-fictionbook+xml';
+  } else {
+    bytes = await buildEpub(mergedFiles);
+    filename = `${name}.epub`;
+    mimeType = 'application/epub+zip';
+  }
+  await saveBlob(bytes, filename, mimeType);
   return filename;
 }
 

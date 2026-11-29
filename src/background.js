@@ -6,7 +6,7 @@
 
 import { downloadBook, downloadBookFb2, downloadSerial } from './lib/bookmate.js';
 import { downloadAudiobook, fetchAudiobookMeta } from './lib/audiobook.js';
-import { downloadBookFb2Yandex, downloadBookYandex, downloadComicYandex, downloadAudiobookYandex, fetchAudiobookMetaYandex } from './lib/yandex.js';
+import { downloadBookFb2Yandex, downloadBookYandex, downloadSerialYandex, downloadComicYandex, downloadAudiobookYandex, fetchAudiobookMetaYandex } from './lib/yandex.js';
 import { BookType } from './lib/booktype.js';
 import { streamZip } from './lib/epub.js';
 
@@ -58,6 +58,8 @@ chrome.runtime.onConnect.addListener((port) => {
           filename = format === 'fb2'
             ? await downloadBookFb2Yandex(bookid, onProgress)
             : await downloadBookYandex(bookid, stripCss, onProgress);
+        } else if (bookType === BookType.SERIAL) {
+          filename = await downloadSerialYandex(bookid, stripCss, format, onProgress);
         } else if (bookType === BookType.AUDIO) {
           const onZipReady = asZip ? sendBackZipInChunks(port) : null;
           filename = await downloadAudiobookYandex(bookid, maxBitRate, asZip, onProgress, onZipReady);
